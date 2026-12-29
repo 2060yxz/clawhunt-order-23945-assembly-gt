@@ -14,22 +14,22 @@
     },
     {
       "check": "native_object_types",
-      "detail": "{'GT_Servo_Motor': 'MESH', 'GT_Motor_Mount': 'MESH', 'GT_Fastener_Pattern_Carrier': 'MESH', 'GT_Linear_Shaft': 'MESH', 'GT_Rack_Left': 'MESH', 'GT_Assembly_Armature': 'ARMATURE', 'GT_Service_Cover': 'MESH', 'GT_Camera': 'CAMERA', 'GT_Base_Plate': 'MESH', 'GT_Rack_Right': 'MESH', 'GT_Assembly_Controller': 'EMPTY', 'GT_Panel_Top': 'MESH'}",
+      "detail": "{'GT_Service_Cover': 'MESH', 'GT_Assembly_Armature': 'ARMATURE', 'GT_Rack_Right': 'MESH', 'GT_Servo_Motor': 'MESH', 'GT_Motor_Mount': 'MESH', 'GT_Linear_Shaft': 'MESH', 'GT_Panel_Top': 'MESH', 'GT_Base_Plate': 'MESH', 'GT_Rack_Left': 'MESH', 'GT_Camera': 'CAMERA', 'GT_Fastener_Pattern_Carrier': 'MESH', 'GT_Assembly_Controller': 'EMPTY'}",
       "status": "PASS"
     },
     {
       "check": "materials",
-      "detail": "['GT_Orange_Technical', 'GT_Steel_Anodized']",
+      "detail": "['GT_Orange_Technical', 'GT_Steel_Anodized', 'GT_Studio_Floor']",
       "status": "PASS"
     },
     {
       "check": "external_resources_loadable",
-      "detail": "missing=[], packed_files=1",
+      "detail": "missing=[], packed_files=0",
       "status": "PASS"
     },
     {
       "check": "geometry_nodes_non_applied",
-      "detail": "nodes=6, evaluated=56 verts/42 polys",
+      "detail": "nodes=10, evaluated=84 verts/56 polys",
       "status": "PASS"
     },
     {
@@ -59,7 +59,7 @@
     },
     {
       "check": "parameter_change_measurable",
-      "detail": "count 7->13: polys 42->78, delta=36, verts 56->104",
+      "detail": "count 7->13: polys 56->104, delta=48, verts 84->156",
       "status": "PASS"
     },
     {
@@ -68,33 +68,53 @@
       "status": "PASS"
     },
     {
-      "check": "screenshot_hero.png",
-      "detail": "opaque_ratio=1.000000, size=1280x720",
+      "check": "screenshot_01_hero.png",
+      "detail": "size=1920x1080, mean_luma=0.437, std_luma=0.235, bytes=1762358",
       "status": "PASS"
     },
     {
-      "check": "screenshot_exploded.png",
-      "detail": "opaque_ratio=1.000000, size=1280x720",
+      "check": "screenshot_02_carriage_travel.png",
+      "detail": "size=1920x1080, mean_luma=0.431, std_luma=0.232, bytes=1755227",
       "status": "PASS"
     },
     {
-      "check": "screenshot_home.png",
-      "detail": "opaque_ratio=1.000000, size=1280x720",
+      "check": "screenshot_03_fastener_row.png",
+      "detail": "size=1920x1080, mean_luma=0.389, std_luma=0.219, bytes=1749194",
       "status": "PASS"
     },
     {
-      "check": "screenshot_detail_constraints.png",
-      "detail": "opaque_ratio=1.000000, size=1280x720",
+      "check": "screenshot_04_front_elevation.png",
+      "detail": "size=1920x1080, mean_luma=0.455, std_luma=0.201, bytes=1741241",
+      "status": "PASS"
+    },
+    {
+      "check": "screenshot_count",
+      "detail": "count=4, expected=4",
+      "status": "PASS"
+    },
+    {
+      "check": "screenshots_distinct",
+      "detail": "min_pair_mean_abs_diff=0.0209, pairs=6",
       "status": "PASS"
     },
     {
       "check": "animation_video",
-      "detail": "size=282969 bytes",
+      "detail": "size=167531 bytes",
+      "status": "PASS"
+    },
+    {
+      "check": "video_metadata",
+      "detail": "codec=h264, 1280x720, fps=24.00, frames=120, duration=5.00s",
+      "status": "PASS"
+    },
+    {
+      "check": "video_motion",
+      "detail": "frames=3, first_last_mean_abs_diff=0.0212, min_mean_luma=0.427",
       "status": "PASS"
     },
     {
       "check": "sha256_generated",
-      "detail": "{\"assembly_params_GT.blend\": \"4788e8a7c13d4694ee0b8dd94bc6c51ed6b2b69889173b1ff2273bd3677b10cc\", \"assembly_params_GT.mp4\": \"d1ef6deaca139e9600b6b0abf864cf05242e8dc1b7f9c74065e73110091e28a9\", \"detail_constraints.png\": \"134b278ae34e6010df744a39df82d1816599eba63db5904c8bc343a74091ca24\", \"exploded.png\": \"7efd053ef38752a02abaff575680b61c2e97acbce8132f07e2811e97a4c86569\", \"gt_surface_probe.png\": \"99e9fc327264f4185d24c5654e2a3fa83778dd4f08bb35daa70b9ca495d65a9f\", \"hero.png\": \"91fae243821e45e897f1841b785a07f93d1f9de04318999aec2c4937e45967a4\", \"home.png\": \"d6a0eb5583152f22f09ac89fbf8d1dfddb64997e42796933cf3b0f8916adc8a9\"}",
+      "detail": "{\"01_hero.png\": \"61b1d8762e432e506c78d0cdb3d6d20824462678413ad56cb1734cd021ffbbb9\", \"02_carriage_travel.png\": \"88449ee3e195eb2a574ae5e1a8c2e565d9800448c1fa82c3d0d4f6c887c8c2cf\", \"03_fastener_row.png\": \"1177e9ca1ef40aa5b10b4554fb5bb298228f96a5a3f872bb0f35d8ca8cc53da7\", \"04_front_elevation.png\": \"6bcd78fb9645924cfdfd4ff3e6166b17a3385b29dea3e019066c137b9df529a5\", \"assembly_params_GT.blend\": \"e5705211f2096f4b3e64d8bfc74ab2784150f085ce1a49e271f607c29c67b372\", \"assembly_params_GT.mp4\": \"a5b0ea1f506f96a28f20e000c4189efe2251055f0f69ed2e1f9b940b2a25e2f6\", \"gt_surface_probe.png\": \"07453a08bb9f2bd91888cda1ff22762471339d35551df4e54db6fdbf82b97a27\"}",
       "status": "PASS"
     },
     {
@@ -109,12 +129,12 @@
     }
   ],
   "sha256": {
-    "assembly_params_GT.blend": "4788e8a7c13d4694ee0b8dd94bc6c51ed6b2b69889173b1ff2273bd3677b10cc",
-    "assembly_params_GT.mp4": "d1ef6deaca139e9600b6b0abf864cf05242e8dc1b7f9c74065e73110091e28a9",
-    "detail_constraints.png": "134b278ae34e6010df744a39df82d1816599eba63db5904c8bc343a74091ca24",
-    "exploded.png": "7efd053ef38752a02abaff575680b61c2e97acbce8132f07e2811e97a4c86569",
-    "gt_surface_probe.png": "99e9fc327264f4185d24c5654e2a3fa83778dd4f08bb35daa70b9ca495d65a9f",
-    "hero.png": "91fae243821e45e897f1841b785a07f93d1f9de04318999aec2c4937e45967a4",
-    "home.png": "d6a0eb5583152f22f09ac89fbf8d1dfddb64997e42796933cf3b0f8916adc8a9"
+    "01_hero.png": "61b1d8762e432e506c78d0cdb3d6d20824462678413ad56cb1734cd021ffbbb9",
+    "02_carriage_travel.png": "88449ee3e195eb2a574ae5e1a8c2e565d9800448c1fa82c3d0d4f6c887c8c2cf",
+    "03_fastener_row.png": "1177e9ca1ef40aa5b10b4554fb5bb298228f96a5a3f872bb0f35d8ca8cc53da7",
+    "04_front_elevation.png": "6bcd78fb9645924cfdfd4ff3e6166b17a3385b29dea3e019066c137b9df529a5",
+    "assembly_params_GT.blend": "e5705211f2096f4b3e64d8bfc74ab2784150f085ce1a49e271f607c29c67b372",
+    "assembly_params_GT.mp4": "a5b0ea1f506f96a28f20e000c4189efe2251055f0f69ed2e1f9b940b2a25e2f6",
+    "gt_surface_probe.png": "07453a08bb9f2bd91888cda1ff22762471339d35551df4e54db6fdbf82b97a27"
   }
 }

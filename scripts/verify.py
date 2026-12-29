@@ -5,6 +5,8 @@ Run from the order directory:
   /usr/local/bin/blender -b package/assembly_params_GT.blend --python scripts/verify.py
 
 Every check prints PASS or FAIL. The process exits 1 if any check fails.
+Visual checks assert resolution, exposure, contrast, distinctness of the four
+screenshots and measurable motion in the MP4, not merely "not blank".
 """
 
 from __future__ import annotations
@@ -12,10 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import bpy
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,8 +27,14 @@ BLEND = ROOT / "package" / "assembly_params_GT.blend"
 RENDERS = ROOT / "renders"
 ASSETS = ROOT / "assets"
 LOGS = ROOT / "logs"
+FFMPEG = "/usr/local/bin/ffmpeg"
+FFPROBE = "/usr/local/bin/ffprobe"
+
+STILLS = ["01_hero.png", "02_carriage_travel.png", "03_fastener_row.png", "04_front_elevation.png"]
+VIDEO = RENDERS / "assembly_params_GT.mp4"
 
 RESULTS = []
+LUMAS = {}
 
 
 def check(name, ok, detail=""):
@@ -44,15 +54,24 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def image_is_nonblank(path):
-    image = bpy.data.images.load(str(path), check_existing=True)
-    pixels = list(image.pixels)
-    alpha_pixels = pixels[3::4]
-    opaque = sum(1 for value in alpha_pixels if value > 0.02)
-    width, height = image.size
-    image.buffers_free()
-    ratio = opaque / (width * height)
-    return ratio > 0.001, f"opaque_ratio={ratio:.6f}, size={width}x{height}"
+def load_luma(path):
+    """Return (width, height, luma array in 0..1) for a PNG on disk."""
+    image = bpy.data.images.load(str(path), check_existing=False)
+    try:
+        width, height = image.size
+        buffer = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(buffer)
+        rgba = buffer.reshape(height, width, 4)
+        luma = 0.2126 * rgba[:, :, 0] + 0.7152 * rgba[:, :, 1] + 0.0722 * rgba[:, :, 2]
+        return width, height, luma
+    finally:
+        bpy.data.images.remove(image)
+
+
+def image_stats(path):
+    width, height, luma = load_luma(path)
+    LUMAS[path.name] = luma
+    return width, height, float(luma.mean()), float(luma.std())
 
 
 def evaluated_counts(obj):
@@ -63,6 +82,33 @@ def evaluated_counts(obj):
     polys = len(mesh.polygons)
     evaluated.to_mesh_clear()
     return verts, polys
+
+
+def probe_video():
+    result = subprocess.run(
+        [FFPROBE, "-v", "error", "-show_entries",
+         "format=duration,size:stream=codec_name,width,height,r_frame_rate,nb_frames",
+         "-of", "json", str(VIDEO)],
+        capture_output=True, text=True, check=False,
+    )
+    if result.returncode != 0:
+        return {}
+    return json.loads(result.stdout or "{}")
+
+
+def video_frames(count_frames):
+    frames_dir = LOGS / "_video_frames"
+    if frames_dir.exists():
+        shutil.rmtree(frames_dir)
+    frames_dir.mkdir(parents=True)
+    expression = "+".join(f"eq(n\\,{index})" for index in count_frames)
+    subprocess.run(
+        [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(VIDEO),
+         "-vf", f"select='{expression}'", "-fps_mode", "passthrough",
+         str(frames_dir / "frame_%02d.png")],
+        check=False,
+    )
+    return sorted(frames_dir.glob("frame_*.png"))
 
 
 def main():
@@ -139,11 +185,14 @@ def main():
     check("assembly_parameters", not missing_props, f"count={len(required_props)}, missing={missing_props}")
 
     if modifier:
-        initial = modifier.properties.inputs.Socket_1.value
-        modifier.properties.inputs.Socket_1.value = 13
+        initial = modifier.properties.inputs["Socket_1"]["value"]
+        carrier = bpy.data.objects["GT_Fastener_Pattern_Carrier"]
+        modifier.properties.inputs["Socket_1"]["value"] = 13
+        carrier.update_tag()
         bpy.context.view_layer.update()
         verts_13, polys_13 = evaluated_counts(bpy.data.objects["GT_Fastener_Pattern_Carrier"])
-        modifier.properties.inputs.Socket_1.value = initial
+        modifier.properties.inputs["Socket_1"]["value"] = initial
+        carrier.update_tag()
         bpy.context.view_layer.update()
         verts_initial, polys_initial = evaluated_counts(bpy.data.objects["GT_Fastener_Pattern_Carrier"])
         delta = polys_13 - polys_initial
@@ -160,21 +209,75 @@ def main():
     bpy.context.view_layer.update()
     check("assembly_editable", abs(panel_after[0] - panel_before[0]) > 0.1, f"location_delta={panel_after[0]-panel_before[0]:.6f}")
 
-    stills = ["hero.png", "exploded.png", "home.png", "detail_constraints.png"]
-    for name in stills:
+    # Screenshots: resolution, exposure and contrast.
+    present = []
+    for name in STILLS:
         path = RENDERS / name
-        if path.exists():
-            nonblank, detail = image_is_nonblank(path)
-            check(f"screenshot_{name}", nonblank and path.stat().st_size > 1000, detail)
-        else:
+        if not path.is_file():
             check(f"screenshot_{name}", False, "file missing")
+            continue
+        width, height, mean, std = image_stats(path)
+        exposed = 0.08 <= mean <= 0.90
+        contrast = std >= 0.05
+        check(
+            f"screenshot_{name}",
+            width >= 1280 and height >= 720 and exposed and contrast,
+            f"size={width}x{height}, mean_luma={mean:.3f}, std_luma={std:.3f}, bytes={path.stat().st_size}",
+        )
+        present.append(name)
 
-    video = RENDERS / "assembly_params_GT.mp4"
-    check("animation_video", video.exists() and video.stat().st_size > 1000, f"size={video.stat().st_size if video.exists() else 0} bytes")
+    check("screenshot_count", len(present) == len(STILLS), f"count={len(present)}, expected={len(STILLS)}")
+
+    distinct = {}
+    for first in range(len(present)):
+        for second in range(first + 1, len(present)):
+            a = LUMAS[present[first]]
+            b = LUMAS[present[second]]
+            if a.shape != b.shape:
+                distinct[f"{present[first]}~{present[second]}"] = 1.0
+                continue
+            distinct[f"{present[first]}~{present[second]}"] = float(np.abs(a - b).mean())
+    weakest = min(distinct.values()) if distinct else 0.0
+    check("screenshots_distinct", bool(distinct) and weakest >= 0.01, f"min_pair_mean_abs_diff={weakest:.4f}, pairs={len(distinct)}")
+
+    check("animation_video", VIDEO.exists() and VIDEO.stat().st_size > 1000, f"size={VIDEO.stat().st_size if VIDEO.exists() else 0} bytes")
+
+    info = probe_video()
+    streams = (info.get("streams") or [{}])[0]
+    duration = float((info.get("format") or {}).get("duration") or 0.0)
+    fps_text = streams.get("r_frame_rate", "0/1")
+    try:
+        numerator, denominator = fps_text.split("/")
+        fps = float(numerator) / float(denominator or 1)
+    except ValueError:
+        fps = 0.0
+    check(
+        "video_metadata",
+        duration >= 2.0 and streams.get("width", 0) >= 1280 and 23.0 <= fps <= 25.0,
+        f"codec={streams.get('codec_name')}, {streams.get('width')}x{streams.get('height')}, fps={fps:.2f}, "
+        f"frames={streams.get('nb_frames')}, duration={duration:.2f}s",
+    )
+
+    if VIDEO.exists():
+        frames = video_frames([0, 60, 119])
+        if len(frames) >= 2:
+            first_luma = load_luma(frames[0])[2]
+            last_luma = load_luma(frames[-1])[2]
+            motion = float(np.abs(first_luma - last_luma).mean()) if first_luma.shape == last_luma.shape else 1.0
+            brightness = float(min(first_luma.mean(), last_luma.mean()))
+            check(
+                "video_motion",
+                motion >= 0.005 and brightness >= 0.05,
+                f"frames={len(frames)}, first_last_mean_abs_diff={motion:.4f}, min_mean_luma={brightness:.3f}",
+            )
+        else:
+            check("video_motion", False, f"extracted_frames={len(frames)}")
+    else:
+        check("video_motion", False, "video missing")
 
     blend_hash = file_sha256(BLEND)
     hashes = {BLEND.name: blend_hash}
-    for path in [RENDERS / name for name in stills] + [video, ASSETS / "gt_surface_probe.png"]:
+    for path in [RENDERS / name for name in STILLS] + [VIDEO, ASSETS / "gt_surface_probe.png"]:
         if path.exists():
             hashes[path.name] = file_sha256(path)
     check("sha256_generated", len(hashes) >= 7, json.dumps(hashes, sort_keys=True))
