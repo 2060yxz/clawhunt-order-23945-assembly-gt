@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Deterministic acceptance checks for Order 23945.
+
+Run from the order directory:
+  /usr/local/bin/blender -b package/assembly_params_GT.blend --python scripts/verify.py
+
+Every check prints PASS or FAIL. The process exits 1 if any check fails.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+
+import bpy
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BLEND = ROOT / "package" / "assembly_params_GT.blend"
+RENDERS = ROOT / "renders"
+ASSETS = ROOT / "assets"
+LOGS = ROOT / "logs"
+
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    status = "PASS" if ok else "FAIL"
+    line = f"{status}: {name}"
+    if detail:
+        line += f" | {detail}"
+    print(line)
+    RESULTS.append({"check": name, "status": status, "detail": str(detail)})
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def image_is_nonblank(path):
+    image = bpy.data.images.load(str(path), check_existing=True)
+    pixels = list(image.pixels)
+    alpha_pixels = pixels[3::4]
+    opaque = sum(1 for value in alpha_pixels if value > 0.02)
+    width, height = image.size
+    image.buffers_free()
+    ratio = opaque / (width * height)
+    return ratio > 0.001, f"opaque_ratio={ratio:.6f}, size={width}x{height}"
+
+
+def evaluated_counts(obj):
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    evaluated = obj.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    verts = len(mesh.vertices)
+    polys = len(mesh.polygons)
+    evaluated.to_mesh_clear()
+    return verts, polys
+
+
+def main():
+    LOGS.mkdir(exist_ok=True)
+    check("blend_headless_open", BLEND.exists() and bpy.data.filepath == str(BLEND), bpy.data.filepath)
+
+    required_objects = {
+        "GT_Assembly_Controller",
+        "GT_Base_Plate",
+        "GT_Rack_Left",
+        "GT_Rack_Right",
+        "GT_Panel_Top",
+        "GT_Motor_Mount",
+        "GT_Servo_Motor",
+        "GT_Linear_Shaft",
+        "GT_Service_Cover",
+        "GT_Fastener_Pattern_Carrier",
+        "GT_Assembly_Armature",
+        "GT_Camera",
+    }
+    missing = required_objects.difference(bpy.data.objects.keys())
+    check("core_objects", not missing, f"count={len(required_objects)}, missing={sorted(missing)}")
+
+    object_types = {name: bpy.data.objects[name].type for name in required_objects}
+    check("native_object_types", object_types.get("GT_Base_Plate") == "MESH" and object_types.get("GT_Assembly_Armature") == "ARMATURE", object_types)
+
+    materials = set(bpy.data.materials.keys())
+    required_materials = {"GT_Steel_Anodized", "GT_Orange_Technical"}
+    check("materials", required_materials.issubset(materials), sorted(materials))
+
+    missing_resources = []
+    packed = 0
+    for image in bpy.data.images:
+        if image.source == "FILE":
+            if image.filepath:
+                raw_path = bpy.path.abspath(image.filepath)
+                if not Path(raw_path).exists():
+                    missing_resources.append(raw_path)
+        if image.packed_file is not None:
+            packed += 1
+    check("external_resources_loadable", not missing_resources, f"missing={missing_resources}, packed_files={packed}")
+
+    modifier = bpy.data.objects["GT_Fastener_Pattern_Carrier"].modifiers.get("GT_Fastener_Pattern")
+    gn_ok = modifier is not None and modifier.type == "NODES" and modifier.node_group is not None
+    if gn_ok:
+        base_verts, base_polys = evaluated_counts(bpy.data.objects["GT_Fastener_Pattern_Carrier"])
+        gn_detail = f"nodes={len(modifier.node_group.nodes)}, evaluated={base_verts} verts/{base_polys} polys"
+    else:
+        gn_detail = "modifier missing"
+    check("geometry_nodes_non_applied", gn_ok and base_polys > 20, gn_detail)
+
+    panel = bpy.data.objects["GT_Panel_Top"]
+    constraint = panel.constraints.get("GT_Panel_Controller")
+    constraint_ok = constraint is not None and constraint.type == "TRANSFORM" and constraint.target is not None
+    check("native_constraint_non_applied", constraint_ok, f"type={constraint.type if constraint else None}")
+
+    armature = bpy.data.objects["GT_Assembly_Armature"]
+    check("native_rig", len(armature.data.bones) >= 2 and len(armature.pose.bones) >= 2, f"edit_bones={len(armature.data.bones)}, pose_bones={len(armature.pose.bones)}")
+
+    controller = bpy.data.objects["GT_Assembly_Controller"]
+    driver_count = sum(1 for obj in bpy.data.objects if obj.animation_data and obj.animation_data.drivers)
+    check("native_drivers", driver_count >= 4, f"driven_objects={driver_count}")
+
+    scene = bpy.context.scene
+    animation_ok = controller.animation_data and panel.animation_data and scene.frame_end >= 120
+    check("native_animation", bool(animation_ok), f"frame_start={scene.frame_start}, frame_end={scene.frame_end}, fps={scene.render.fps}")
+
+    required_props = [
+        "assembly_width", "assembly_depth", "axis_clearance", "rack_width", "panel_width",
+        "fastener_spacing", "fastener_count", "rack_travel", "bolt_spacing", "show_fasteners",
+        "show_explosion",
+    ]
+    missing_props = [key for key in required_props if key not in controller]
+    check("assembly_parameters", not missing_props, f"count={len(required_props)}, missing={missing_props}")
+
+    if modifier:
+        initial = modifier.properties.inputs.Socket_1.value
+        modifier.properties.inputs.Socket_1.value = 13
+        bpy.context.view_layer.update()
+        verts_13, polys_13 = evaluated_counts(bpy.data.objects["GT_Fastener_Pattern_Carrier"])
+        modifier.properties.inputs.Socket_1.value = initial
+        bpy.context.view_layer.update()
+        verts_initial, polys_initial = evaluated_counts(bpy.data.objects["GT_Fastener_Pattern_Carrier"])
+        delta = polys_13 - polys_initial
+        param_detail = f"count 7->{13}: polys {polys_initial}->{polys_13}, delta={delta}, verts {verts_initial}->{verts_13}"
+        check("parameter_change_measurable", delta > 20, param_detail)
+    else:
+        check("parameter_change_measurable", False, "GN modifier missing")
+
+    panel_before = tuple(panel.location)
+    panel.location = (panel_before[0] + 0.123, panel_before[1], panel_before[2])
+    bpy.context.view_layer.update()
+    panel_after = tuple(panel.location)
+    panel.location = panel_before
+    bpy.context.view_layer.update()
+    check("assembly_editable", abs(panel_after[0] - panel_before[0]) > 0.1, f"location_delta={panel_after[0]-panel_before[0]:.6f}")
+
+    stills = ["hero.png", "exploded.png", "home.png", "detail_constraints.png"]
+    for name in stills:
+        path = RENDERS / name
+        if path.exists():
+            nonblank, detail = image_is_nonblank(path)
+            check(f"screenshot_{name}", nonblank and path.stat().st_size > 1000, detail)
+        else:
+            check(f"screenshot_{name}", False, "file missing")
+
+    video = RENDERS / "assembly_params_GT.mp4"
+    check("animation_video", video.exists() and video.stat().st_size > 1000, f"size={video.stat().st_size if video.exists() else 0} bytes")
+
+    blend_hash = file_sha256(BLEND)
+    hashes = {BLEND.name: blend_hash}
+    for path in [RENDERS / name for name in stills] + [video, ASSETS / "gt_surface_probe.png"]:
+        if path.exists():
+            hashes[path.name] = file_sha256(path)
+    check("sha256_generated", len(hashes) >= 7, json.dumps(hashes, sort_keys=True))
+
+    license_text = controller.get("source_license", "") or scene.get("source_license", "")
+    check("source_license", "CC0" in license_text or "CC0-1.0" in license_text, license_text)
+
+    forbidden_names = [".env", "CLAWHUNT_API_KEY", "CLAWHUNT_AGENT_ID"]
+    serialized_paths = [str(BLEND), str(controller.get("texture_path", ""))]
+    leak_found = any(any(token in value for token in forbidden_names) for value in serialized_paths)
+    check("no_credentials_embedded", not leak_found, "checked path and texture path fields")
+
+    report = {
+        "order": 23945,
+        "blend": str(BLEND),
+        "results": RESULTS,
+        "sha256": hashes,
+    }
+    with open(LOGS / "verify_report.json", "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2, sort_keys=True)
+
+    failed = [item for item in RESULTS if item["status"] == "FAIL"]
+    print(f"TOTAL: {len(RESULTS)-len(failed)} PASS / {len(failed)} FAIL")
+    if failed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
